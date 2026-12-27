@@ -29,20 +29,35 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid #d8dee6;padding:7px 5px;text-align:left}
 .num{text-align:right;white-space:nowrap}
 .sub{font-size:12px;color:#5f6b7d}
+details.csv-box summary{font-weight:700;font-size:14px;cursor:pointer;list-style:none;padding:2px 0}
+details.csv-box summary::before{content:"▶ ";font-size:12px}
+details.csv-box[open] summary::before{content:"▼ "}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.tab{flex:1;padding:8px 3px;font-size:11px;font-weight:700;text-align:center}
+.tab.active{background:#1a73e8;color:#fff;border-color:#1a73e8}
+tr.editable{cursor:pointer}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;align-items:center;justify-content:center;padding:16px}
+.modal-bg.active{display:flex}
+.modal-card{width:100%;max-width:340px;background:#fff;border-radius:10px;padding:14px;border:1px solid #d8dee6}
+.toggle-line{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px}
+.toggle-line input{width:auto}
 </style>
 </head>
 <body>
 <h1>GS1 検品（1件撮影・数量確認）</h1>
-<div class="card">
-  <div class="sub">1. 予定CSV（GTIN,薬品名称,予定箱数 / UTF-8・Shift_JIS）</div>
+<div class="row" style="margin:0 0 8px;justify-content:flex-end;">
+  <button id="btnSettings">設定</button>
+</div>
+<details id="csvSection" class="card csv-box" open>
+  <summary>1. 予定CSV（タッチで開閉）</summary>
+  <div class="sub" style="margin:6px 0;">GTINまたはGS1文字列,薬品名称,予定箱数（UTF-8・Shift_JIS）</div>
   <input type="file" id="csvFile" accept=".csv,text/csv" />
   <div class="row">
-    <button id="btnSample">サンプル読込</button>
     <button id="btnExport" class="primary">結果CSV出力</button>
     <button id="btnReset">0に戻す</button>
   </div>
   <div id="summary" class="sub" style="margin-top:6px;">予定未読込</div>
-</div>
+</details>
 <div class="card">
   <div class="sub">2. 「撮影」で読込開始し、1件読むと自動停止します</div>
   <div class="row">
@@ -70,12 +85,64 @@ th,td{border-bottom:1px solid #d8dee6;padding:7px 5px;text-align:left}
   <div id="status" class="status">待機中</div>
 </div>
 <div class="card" style="overflow-x:auto;">
+  <div class="tabs">
+    <button id="tabPending" class="tab active">未検品 (0)</button>
+    <button id="tabDone" class="tab">検品済み (0)</button>
+    <button id="tabMismatch" class="tab">数量違い (0)</button>
+    <button id="tabUnexpected" class="tab">予定外 (0)</button>
+  </div>
   <table>
     <thead><tr><th>薬品名称 / GTIN</th><th class="num">予定</th><th class="num">検品</th><th class="num">差分</th></tr></thead>
     <tbody id="tbody"></tbody>
   </table>
 </div>
+<div id="settingsModal" class="modal-bg">
+  <div class="modal-card">
+    <div style="font-weight:700;font-size:15px;">設定</div>
+    <div id="pwGate">
+      <div class="sub" style="margin:6px 0;">パスワードを入力してください</div>
+      <input type="password" id="settingsPw" placeholder="パスワード" autocomplete="off" />
+      <div id="pwErr" class="sub" style="color:#c5221f;margin-top:4px;"></div>
+      <div class="row">
+        <button id="btnPwUnlock" class="primary">開く</button>
+        <button id="btnSettingsClose1">閉じる</button>
+      </div>
+    </div>
+    <div id="settingsBody" style="display:none;">
+      <label class="toggle-line">
+        <input type="checkbox" id="chkTapEdit" />
+        <span>「検品済み／数量違い」の行タップで数量修正を許可</span>
+      </label>
+      <div class="row">
+        <button id="btnSettingsClose2" class="primary">閉じる</button>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
+const SETTINGS_PASSWORD = "1234";
+let allowTapEdit = localStorage.getItem("gs1_allow_tap_edit") === "1";
+
+function getItemStatus(x) {
+  if (x.unexpected) return "予定外";
+  if (x.scanned === 0) return "未検品";
+  if (x.scanned === x.expected) return "検品済み";
+  return "数量違い";
+}
+
+function openItemEditor(x) {
+  stopCamera();
+  currentItem = x;
+  $("cfName").textContent = x.name;
+  $("cfGtin").textContent = "GTIN: " + x.gtin;
+  $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱（現在の登録数: ${x.scanned} 箱）`;
+  const qtyInput = $("cfManualQty");
+  qtyInput.value = String(x.scanned);
+  $("confirmPanel").classList.add("active");
+  qtyInput.focus();
+  qtyInput.select();
+  setStatus("数量を修正して Enter またはボタンで登録してください", "warn");
+}
 let zxingReader = null, items = [], audioCtx = null, stream = null, scanning = false, currentItem = null, scanTicks = 0;
 const $ = (id) => document.getElementById(id);
 const canvas = document.createElement("canvas");
@@ -138,24 +205,79 @@ function parseLine(line) {
   return out;
 }
 
+let activeTab = "pending";
+
+function setTab(tab) {
+  activeTab = tab;
+  $("tabPending").classList.toggle("active", tab === "pending");
+  $("tabDone").classList.toggle("active", tab === "done");
+  $("tabMismatch").classList.toggle("active", tab === "mismatch");
+  $("tabUnexpected").classList.toggle("active", tab === "unexpected");
+  render();
+}
+
+$("tabPending").onclick = () => setTab("pending");
+$("tabDone").onclick = () => setTab("done");
+$("tabMismatch").onclick = () => setTab("mismatch");
+$("tabUnexpected").onclick = () => setTab("unexpected");
+
 function render() {
-  const tbody = $("tbody"); tbody.textContent = "";
+  const tbody = $("tbody");
+  tbody.textContent = "";
   let expSum = 0, scanSum = 0;
+  let pendingCnt = 0, doneCnt = 0, mismatchCnt = 0, unexpectedCnt = 0;
+
   for (const x of items) {
-    expSum += x.expected; scanSum += x.scanned;
-    const d = x.scanned - x.expected, tr = document.createElement("tr");
-    if (x.unexpected) tr.className = "err";
-    else if (x.scanned > x.expected) tr.className = "warn";
-    else if (x.scanned === x.expected && x.expected > 0) tr.className = "ok";
+    expSum += x.expected;
+    scanSum += x.scanned;
+    const isUnexp = x.unexpected;
+    const isPending = !isUnexp && x.scanned === 0;
+    const isDone = !isUnexp && x.scanned > 0 && x.scanned === x.expected;
+    const isMismatch = !isUnexp && x.scanned > 0 && x.scanned !== x.expected;
+
+    if (isUnexp) unexpectedCnt += 1;
+    else if (isDone) doneCnt += 1;
+    else if (isMismatch) mismatchCnt += 1;
+    else pendingCnt += 1;
+
+    const show =
+      (activeTab === "pending" && isPending) ||
+      (activeTab === "done" && isDone) ||
+      (activeTab === "mismatch" && isMismatch) ||
+      (activeTab === "unexpected" && isUnexp);
+    if (!show) continue;
+
+    const d = x.scanned - x.expected;
+    const tr = document.createElement("tr");
+    if (isUnexp) tr.className = "err";
+    else if (isMismatch) tr.className = "warn";
+    else if (isDone) tr.className = "ok";
+
     const td1 = document.createElement("td");
-    const n = document.createElement("div"); n.textContent = x.name;
-    const g = document.createElement("div"); g.className = "sub"; g.textContent = x.gtin;
+    const n = document.createElement("div");
+    n.textContent = x.name;
+    const g = document.createElement("div");
+    g.className = "sub";
+    g.textContent = x.gtin;
     td1.append(n, g);
+
     tr.append(td1, ...[x.expected, x.scanned, d > 0 ? `+${d}` : String(d)].map((v) => {
-      const td = document.createElement("td"); td.className = "num"; td.textContent = v; return td;
+      const td = document.createElement("td");
+      td.className = "num";
+      td.textContent = v;
+      return td;
     }));
+    if (allowTapEdit && (isDone || isMismatch)) {
+      tr.classList.add("editable");
+      tr.onclick = () => openItemEditor(x);
+    }
     tbody.append(tr);
   }
+
+  $("tabPending").textContent = `未検品 (${pendingCnt})`;
+  $("tabDone").textContent = `検品済み (${doneCnt})`;
+  $("tabMismatch").textContent = `数量違い (${mismatchCnt})`;
+  $("tabUnexpected").textContent = `予定外 (${unexpectedCnt})`;
   $("summary").textContent = `品目: ${items.length} / 予定計: ${expSum} / 検品計: ${scanSum}`;
 }
 
@@ -225,6 +347,7 @@ async function loop() {
   setTimeout(loop, 180);
 }
 $("btnShoot").onclick = async () => {
+  $("csvSection").open = false;
   $("confirmPanel").classList.remove("active");
   scanTicks = 0;
   try {
@@ -300,14 +423,6 @@ $("csvFile").onchange = async (e) => {
   e.target.value = "";
 };
 
-$("btnSample").onclick = () => {
-  if (lastCsvText) {
-    loadCsv(lastCsvText);
-    return;
-  }
-  loadCsv("GTIN,薬品名称,予定箱数\n04987001000018,サンプル錠5mg 100錠PTP,3\n04987001000025,テストカプセル10mg 100カプセル,2");
-};
-
 $("btnReset").onclick = () => {
   items = items.filter((x) => !x.unexpected).map((x) => ({ ...x, scanned: 0 }));
   currentItem = null;
@@ -321,7 +436,7 @@ $("btnExport").onclick = () => {
     ["GTIN", "薬品名称", "予定箱数", "検品箱数", "差分", "状態"],
     ...items.map((x) => {
       const d = x.scanned - x.expected;
-      return [x.gtin, x.name, x.expected, x.scanned, d, x.unexpected ? "予定外" : d > 0 ? "過納" : d === 0 ? "一致" : "不足"];
+      return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
     })
   ];
   const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
@@ -339,6 +454,46 @@ $("scanInput").onkeydown = (e) => {
     if (v.trim()) openConfirm(v);
   }
 };
+function closeSettings() {
+  $("settingsModal").classList.remove("active");
+  $("settingsPw").value = "";
+  $("pwErr").textContent = "";
+}
+
+$("btnSettings").onclick = () => {
+  $("pwGate").style.display = "block";
+  $("settingsBody").style.display = "none";
+  $("pwErr").textContent = "";
+  $("settingsPw").value = "";
+  $("chkTapEdit").checked = allowTapEdit;
+  $("settingsModal").classList.add("active");
+  $("settingsPw").focus();
+};
+
+function tryUnlockSettings() {
+  if ($("settingsPw").value === SETTINGS_PASSWORD) {
+    $("pwGate").style.display = "none";
+    $("settingsBody").style.display = "block";
+    $("pwErr").textContent = "";
+  } else {
+    $("pwErr").textContent = "パスワードが違います";
+  }
+}
+
+$("btnPwUnlock").onclick = tryUnlockSettings;
+$("settingsPw").onkeydown = (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    tryUnlockSettings();
+  }
+};
+$("chkTapEdit").onchange = (e) => {
+  allowTapEdit = e.target.checked;
+  localStorage.setItem("gs1_allow_tap_edit", allowTapEdit ? "1" : "0");
+  render();
+};
+$("btnSettingsClose1").onclick = closeSettings;
+$("btnSettingsClose2").onclick = closeSettings;
 </script>
 </body>
 </html>
