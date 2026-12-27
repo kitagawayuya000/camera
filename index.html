@@ -69,14 +69,16 @@
 
   async function ensureCameraReader() {
     if (zxingReader) return zxingReader;
-    const base = "https://" + "cdn.jsdelivr.net/npm/zxing-wasm@2";
-    const mod = await import(base + "/reader/+esm");
+    const host = "cdn.jsdelivr.net";
+    const mod = await import("https://" + host + "/npm/zxing-wasm@3/reader/+esm");
     mod.prepareZXingModule({
       overrides: {
-        locateFile: (path, prefix) =>
-          path.endsWith(".wasm")
-            ? "https://" + "cdn.jsdelivr.net/npm/zxing-wasm@" + mod.ZXING_WASM_VERSION + "/dist/reader/" + path
-            : prefix + path
+        locateFile: function (path, prefix) {
+          if (path.endsWith(".wasm")) {
+            return "https://" + host + "/npm/zxing-wasm@" + mod.ZXING_WASM_VERSION + "/dist/reader/" + path;
+          }
+          return prefix + path;
+        }
       }
     });
     zxingReader = mod;
@@ -220,18 +222,19 @@
     if (!scanning) return;
     const v = $("video");
     if (v.readyState >= 2 && v.videoWidth > 0) {
-      const scale = Math.min(1, 1280 / v.videoWidth);
-      const w = Math.floor(v.videoWidth * scale);
-      const h = Math.floor(v.videoHeight * scale);
+      const w = v.videoWidth;
+      const h = v.videoHeight;
       canvas.width = w;
       canvas.height = h;
       ctx.drawImage(v, 0, 0, w, h);
       try {
         const mod = await ensureCameraReader();
         const res = await mod.readBarcodes(ctx.getImageData(0, 0, w, h), {
-          formats: ["DataBar", "DataBarLtd", "DataBarExp", "DataBarStk", "DataBarStkOmni", "DataBarExpStk", "Code128", "EAN13", "DataMatrix"],
+          formats: ["DataBar", "DataBarLtd", "DataBarExp", "DataBarStk", "DataBarStkOmni", "DataBarExpStk"],
           tryHarder: true,
+          tryRotate: true,
           tryInvert: true,
+          tryDownscale: true,
           maxNumberOfSymbols: 3
         });
         scanTicks += 1;
@@ -240,7 +243,7 @@
             if (r.text) onScan(r.text, true);
           }
         } else if (scanTicks % 5 === 0) {
-          setStatus("解析中 (" + scanTicks + "回 / " + w + "x" + h + ")：バーコード未検出");
+          setStatus("解析中 (" + scanTicks + "回 / " + w + "x" + h + ")：限定型を探索中");
         }
       } catch (e) {
         setStatus("読取エンジンエラー: " + e.message, "err");
@@ -253,7 +256,14 @@
 
   $("btnCamStart").onclick = async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      });
       $("video").srcObject = stream;
       await $("video").play();
       scanning = true;
