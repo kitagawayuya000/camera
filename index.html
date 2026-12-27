@@ -52,6 +52,7 @@ tr.editable{cursor:pointer}
   <summary>1. 予定CSV（タッチで開閉）</summary>
   <div class="sub" style="margin:6px 0;">GTINまたはGS1文字列,薬品名称,予定箱数（UTF-8・Shift_JIS）</div>
   <input type="file" id="csvFile" accept=".csv,text/csv" />
+  <div id="csvFileName" class="sub" style="margin-top:4px;">選択ファイル: なし</div>
   <div class="row">
     <button id="btnExport" class="primary">結果CSV出力</button>
     <button id="btnReset">0に戻す</button>
@@ -230,11 +231,13 @@ function render() {
   for (const x of items) {
     expSum += x.expected;
     scanSum += x.scanned;
-    const isUnexp = x.unexpected;
-    const isPending = !isUnexp && x.scanned === 0;
-    const isDone = !isUnexp && x.scanned > 0 && x.scanned === x.expected;
-    const isMismatch = !isUnexp && x.scanned > 0 && x.scanned !== x.expected;
+    const isUnexp = x.unexpected && x.scanned > 0;
+    const isHiddenZero = x.unexpected && x.scanned === 0;
+    const isPending = !x.unexpected && x.scanned === 0;
+    const isDone = !x.unexpected && x.scanned > 0 && x.scanned === x.expected;
+    const isMismatch = !x.unexpected && x.scanned > 0 && x.scanned !== x.expected;
 
+    if (isHiddenZero) continue;
     if (isUnexp) unexpectedCnt += 1;
     else if (isDone) doneCnt += 1;
     else if (isMismatch) mismatchCnt += 1;
@@ -274,11 +277,12 @@ function render() {
     tbody.append(tr);
   }
 
+  const activeCount = pendingCnt + doneCnt + mismatchCnt + unexpectedCnt;
   $("tabPending").textContent = `未検品 (${pendingCnt})`;
   $("tabDone").textContent = `検品済み (${doneCnt})`;
   $("tabMismatch").textContent = `数量違い (${mismatchCnt})`;
   $("tabUnexpected").textContent = `予定外 (${unexpectedCnt})`;
-  $("summary").textContent = `品目: ${items.length} / 予定計: ${expSum} / 検品計: ${scanSum}`;
+  $("summary").textContent = `品目: ${activeCount} / 予定計: ${expSum} / 検品計: ${scanSum}`;
 }
 
 function openConfirm(raw) {
@@ -310,7 +314,11 @@ function saveQty(qty) {
   currentItem = null;
   $("confirmPanel").classList.remove("active");
   if (qty === 0) {
-    items = items.filter((x) => x !== target);
+    if (target.name === "【予定外品】") {
+      items = items.filter((x) => x !== target);
+    } else {
+      target.scanned = 0;
+    }
     setStatus(`数量0のため履歴に残しませんでした: ${target.name}（次の撮影を開始します）`, "");
   } else {
     target.scanned = qty;
@@ -392,14 +400,26 @@ function loadCsv(text) {
   for (const line of body) {
     const c = parseLine(line);
     const gtin = extractGtin(c[0]);
+    const name = (c[1] || "").trim();
     const expected = Number(String(c[2] || "").replace(/,/g, ""));
-    if (!gtin || !Number.isFinite(expected)) {
+    if (!gtin || !Number.isFinite(expected) || expected < 0) {
       skipped += 1;
       continue;
     }
     const hit = next.find((x) => x.gtin === gtin);
-    if (hit) hit.expected += expected;
-    else next.push({ gtin, name: c[1] || "", expected, scanned: 0, unexpected: false });
+    if (hit) {
+      hit.expected += expected;
+      if (!hit.name && name) hit.name = name;
+      hit.unexpected = hit.expected === 0;
+    } else {
+      next.push({
+        gtin,
+        name: expected === 0 ? (name || "【予定外品】") : name,
+        expected,
+        scanned: 0,
+        unexpected: expected === 0
+      });
+    }
   }
   if (!next.length) {
     setStatus(`有効な行が0件でした（スキップ ${skipped} 行）。列順を確認してください`, "err");
@@ -415,12 +435,12 @@ function loadCsv(text) {
 $("csvFile").onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
+  $("csvFileName").textContent = "選択ファイル: " + f.name;
   const buf = await f.arrayBuffer();
   let t = new TextDecoder("utf-8").decode(buf);
   if (t.includes("\uFFFD")) t = new TextDecoder("shift_jis").decode(buf);
   lastCsvText = t;
   loadCsv(t);
-  e.target.value = "";
 };
 
 $("btnReset").onclick = () => {
@@ -434,10 +454,12 @@ $("btnExport").onclick = () => {
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [
     ["GTIN", "薬品名称", "予定箱数", "検品箱数", "差分", "状態"],
-    ...items.map((x) => {
-      const d = x.scanned - x.expected;
-      return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
-    })
+    ...items
+      .filter((x) => !(x.unexpected && x.scanned === 0))
+      .map((x) => {
+        const d = x.scanned - x.expected;
+        return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
+      })
   ];
   const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
