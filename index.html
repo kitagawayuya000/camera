@@ -137,24 +137,7 @@ function parseLine(line) {
   out.push(cur.trim());
   return out;
 }
-function loadCsv(text) {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
-  if (!lines.length) return;
-  const body = /gtin|コード|薬品|予定/i.test(lines[0]) ? lines.slice(1) : lines;
-  const next = [];
-  for (const line of body) {
-    const c = parseLine(line);
-    const gtin = normGtin(c[0]), expected = Number((c[2] || "").replace(/,/g, ""));
-    if (!gtin || !Number.isFinite(expected)) continue;
-    const hit = next.find((x) => x.gtin === gtin);
-    if (hit) hit.expected += expected;
-    else next.push({ gtin, name: c[1] || "", expected, scanned: 0, unexpected: false });
-  }
-  items = next; currentItem = null;
-  $("confirmPanel").classList.remove("active");
-  setStatus(`予定 ${items.length} 品目を読込`, "ok");
-  render();
-}
+
 function render() {
   const tbody = $("tbody"); tbody.textContent = "";
   let expSum = 0, scanSum = 0;
@@ -271,15 +254,60 @@ $("cfManualQty").onkeydown = (e) => {
     saveQty(Number($("cfManualQty").value));
   }
 };
+
+let lastCsvText = "";
+
+function loadCsv(text) {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) {
+    setStatus("CSVが空です", "err");
+    return;
+  }
+  const body = /gtin|コード|薬品|予定/i.test(lines[0]) ? lines.slice(1) : lines;
+  const next = [];
+  let skipped = 0;
+  for (const line of body) {
+    const c = parseLine(line);
+    const gtin = normGtin(c[0]);
+    const expected = Number(String(c[2] || "").replace(/,/g, ""));
+    if (!gtin || !Number.isFinite(expected)) {
+      skipped += 1;
+      continue;
+    }
+    const hit = next.find((x) => x.gtin === gtin);
+    if (hit) hit.expected += expected;
+    else next.push({ gtin, name: c[1] || "", expected, scanned: 0, unexpected: false });
+  }
+  if (!next.length) {
+    setStatus(`有効な行が0件でした（スキップ ${skipped} 行）。列順を確認してください`, "err");
+    return;
+  }
+  items = next;
+  currentItem = null;
+  $("confirmPanel").classList.remove("active");
+  setStatus(`予定 ${items.length} 品目を読込（スキップ ${skipped} 行）`, "ok");
+  render();
+}
+
 $("csvFile").onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
   const buf = await f.arrayBuffer();
   let t = new TextDecoder("utf-8").decode(buf);
   if (t.includes("\uFFFD")) t = new TextDecoder("shift_jis").decode(buf);
+  lastCsvText = t;
   loadCsv(t);
+  e.target.value = "";
 };
-$("btnSample").onclick = () => loadCsv("GTIN,薬品名称,予定箱数\n04987001000018,サンプル錠5mg 100錠PTP,3\n04987001000025,テストカプセル10mg 100カプセル,2");
+
+$("btnSample").onclick = () => {
+  if (lastCsvText) {
+    loadCsv(lastCsvText);
+    return;
+  }
+  loadCsv("GTIN,薬品名称,予定箱数\n04987001000018,サンプル錠5mg 100錠PTP,3\n04987001000025,テストカプセル10mg 100カプセル,2");
+};
+
 $("btnReset").onclick = () => {
   items = items.filter((x) => !x.unexpected).map((x) => ({ ...x, scanned: 0 }));
   currentItem = null;
