@@ -199,10 +199,14 @@ function saveQty(qty) {
   if (!currentItem || !Number.isFinite(qty) || qty < 0) return;
   currentItem.scanned = qty;
   const d = qty - currentItem.expected;
-  setStatus(`登録完了: ${currentItem.name} = ${qty} 箱`, currentItem.unexpected ? "err" : d !== 0 ? "warn" : "ok");
+  const cls = currentItem.unexpected ? "err" : d !== 0 ? "warn" : "ok";
+  setStatus(`登録完了: ${currentItem.name} = ${qty} 箱（次の撮影を開始します）`, cls);
   currentItem = null;
   $("confirmPanel").classList.remove("active");
   render();
+  setTimeout(() => {
+    if (!scanning && !currentItem) $("btnShoot").onclick();
+  }, 800);
 }
 async function loop() {
   if (!scanning) return;
