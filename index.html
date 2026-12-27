@@ -41,13 +41,17 @@ tr.editable{cursor:pointer}
 .modal-card{width:100%;max-width:340px;background:#fff;border-radius:10px;padding:14px;border:1px solid #d8dee6}
 .toggle-line{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px}
 .toggle-line input{width:auto}
+.header-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.header-row h1{margin:0}
+.header-row button{padding:7px 12px;font-size:13px;white-space:nowrap}
 </style>
 </head>
 <body>
-<h1>GS1 検品（1件撮影・数量確認）</h1>
-<div class="row" style="margin:0 0 8px;justify-content:flex-end;">
+<div class="header-row">
+  <h1>GS1 検品（1件撮影・数量確認）</h1>
   <button id="btnSettings">設定</button>
 </div>
+
 <details id="csvSection" class="card csv-box" open>
   <summary>1. 予定CSV（タッチで開閉）</summary>
   <div class="sub" style="margin:6px 0;">GTINまたはGS1文字列,薬品名称,予定箱数（UTF-8・Shift_JIS）</div>
@@ -451,7 +455,8 @@ function loadCsv(text) {
   items = next;
   currentItem = null;
   $("confirmPanel").classList.remove("active");
-  setStatus(`予定 ${items.length} 品目を読込（スキップ ${skipped} 行）`, "ok");
+  const plannedCount = items.filter((x) => x.expected >= 1).length;
+  setStatus(`予定 ${plannedCount} 品目を読込（スキップ ${skipped} 行）`, "ok");
   render();
 }
 
