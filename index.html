@@ -217,20 +217,38 @@
     if (!scanning) return;
     const v = $("video");
     if (v.readyState >= 2 && v.videoWidth > 0) {
-      const x = Math.floor(v.videoWidth * 0.08), y = Math.floor(v.videoHeight * 0.25);
-      const w = Math.floor(v.videoWidth * 0.84), h = Math.floor(v.videoHeight * 0.5);
+      const x = Math.floor(v.videoWidth * 0.08);
+      const y = Math.floor(v.videoHeight * 0.25);
+      const w = Math.floor(v.videoWidth * 0.84);
+      const h = Math.floor(v.videoHeight * 0.5);
       canvas.width = w;
       canvas.height = h;
       ctx.drawImage(v, x, y, w, h, 0, 0, w, h);
       try {
         const mod = await ensureCameraReader();
-        const res = await readBarcodes(ctx.getImageData(0, 0, w, h), {
-          formats: ["DataBar", "DataBarLimited", "DataBarExpanded", "Code128", "EAN-13", "DataMatrix"],
+        const res = await mod.readBarcodes(ctx.getImageData(0, 0, w, h), {
+          formats: [
+            "DataBar",
+            "DataBarLtd",
+            "DataBarExp",
+            "DataBarStk",
+            "DataBarStkOmni",
+            "DataBarExpStk",
+            "Code128",
+            "EAN13",
+            "DataMatrix"
+          ],
           tryHarder: true,
+          tryInvert: true,
           maxNumberOfSymbols: 2
         });
-        for (const r of res) if (r.text) onScan(r.text, true);
-      } catch (_) {}
+        for (const r of res) {
+          if (r.text) onScan(r.text, true);
+        }
+      } catch (e) {
+        setStatus("読取エンジンエラー: " + e.message, "err");
+        return;
+      }
     }
     setTimeout(loop, 140);
   }
