@@ -85,9 +85,10 @@ tr.editable{cursor:pointer}
       <button id="btnConfirmOk" class="okbtn">確認（予定数で登録）</button>
     </div>
     <div class="sub" style="margin-top:10px;">現物と数量が合わない場合は手入力で登録:</div>
-    <div class="row">
-      <input type="text" id="cfManualQty" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" style="width:120px;" />
-      <button id="btnManualSave" class="primary">手入力の数量で登録</button>
+    <div class="row" style="flex-wrap:nowrap;align-items:center;gap:6px;">
+      <input type="text" id="cfManualQty" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" style="width:38px;flex:0 0 38px;padding:8px 4px;text-align:center;" />
+      <button id="btnManualSave" class="primary" style="padding:9px 8px;font-size:12px;white-space:nowrap;">新規/上書き登録</button>
+      <button id="btnAddSave" class="okbtn" style="display:none;padding:9px 8px;font-size:12px;white-space:nowrap;">加算登録</button>
     </div>
   </div>
   <div id="status" class="status">待機中</div>
@@ -155,6 +156,7 @@ function openItemEditor(x) {
   $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
   qtyInput.value = String(x.scanned);
+  $("btnAddSave").style.display = "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
   qtyInput.select();
@@ -322,6 +324,7 @@ function openConfirm(raw) {
       : `入荷予定数: ${item.expected} 箱`);
   const qtyInput = $("cfManualQty");
   qtyInput.value = String(item.expected);
+  $("btnAddSave").style.display = item.scanned > 0 ? "" : "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
   qtyInput.select();
@@ -427,6 +430,16 @@ $("btnShoot").onclick = async () => {
 $("btnCamStop").onclick = () => { stopCamera(); setStatus("読込を中断しました"); };
 $("btnConfirmOk").onclick = () => { if (currentItem) saveQty(currentItem.expected); };
 $("btnManualSave").onclick = () => saveQty(Number($("cfManualQty").value));
+$("btnAddSave").onclick = () => {
+  if (!currentItem) return;
+  const addQty = Number($("cfManualQty").value);
+  if (!Number.isFinite(addQty) || addQty < 0) return;
+  if (addQty === 0) {
+    saveQty(0);
+    return;
+  }
+  saveQty(currentItem.scanned + addQty);
+};
 $("cfManualQty").onkeydown = (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
