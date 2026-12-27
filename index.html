@@ -44,6 +44,9 @@ tr.editable{cursor:pointer}
 .header-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .header-row h1{margin:0}
 .header-row button{padding:7px 12px;font-size:13px;white-space:nowrap}
+#cfName{font-size:18px !important;line-height:1.35}
+#cfGtin{font-size:14.5px;margin-top:2px}
+#cfExpected{font-size:17px !important;line-height:1.45;white-space:pre-line}
 </style>
 </head>
 <body>
@@ -149,7 +152,7 @@ function openItemEditor(x) {
   currentItem = x;
   $("cfName").textContent = x.name;
   $("cfGtin").textContent = "GTIN: " + x.gtin;
-  $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱（現在の登録数: ${x.scanned} 箱）`;
+  $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
   qtyInput.value = String(x.scanned);
   $("confirmPanel").classList.add("active");
@@ -311,8 +314,12 @@ function openConfirm(raw) {
   $("cfName").textContent = item.name;
   $("cfGtin").textContent = "GTIN: " + item.gtin;
   $("cfExpected").textContent = item.unexpected
-    ? "入荷予定なし（予定数: 0 箱）"
-    : `入荷予定数: ${item.expected} 箱（現在の登録数: ${item.scanned} 箱）`;
+    ? (item.scanned > 0
+      ? `入荷予定なし（予定数: 0 箱）\n（現在の登録数: ${item.scanned} 箱）`
+      : "入荷予定なし（予定数: 0 箱）")
+    : (item.scanned > 0
+      ? `入荷予定数: ${item.expected} 箱\n（現在の登録数: ${item.scanned} 箱）`
+      : `入荷予定数: ${item.expected} 箱`);
   const qtyInput = $("cfManualQty");
   qtyInput.value = String(item.expected);
   $("confirmPanel").classList.add("active");
