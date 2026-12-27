@@ -63,7 +63,7 @@ th,td{border-bottom:1px solid #d8dee6;padding:7px 5px;text-align:left}
     </div>
     <div class="sub" style="margin-top:10px;">現物と数量が合わない場合は手入力で登録:</div>
     <div class="row">
-      <input type="number" id="cfManualQty" min="0" inputmode="numeric" style="width:120px;" />
+      <input type="text" id="cfManualQty" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" style="width:120px;" />
       <button id="btnManualSave" class="primary">手入力の数量で登録</button>
     </div>
   </div>
@@ -175,6 +175,7 @@ function render() {
   }
   $("summary").textContent = `品目: ${items.length} / 予定計: ${expSum} / 検品計: ${scanSum}`;
 }
+
 function openConfirm(raw) {
   const gtin = extractGtin(raw);
   if (!gtin) { setStatus(`認識不可: ${raw}`, "err"); beep(260, 200); return false; }
@@ -190,24 +191,34 @@ function openConfirm(raw) {
   $("cfExpected").textContent = item.unexpected
     ? "入荷予定なし（予定数: 0 箱）"
     : `入荷予定数: ${item.expected} 箱（現在の登録数: ${item.scanned} 箱）`;
-  $("cfManualQty").value = String(item.expected);
+  const qtyInput = $("cfManualQty");
+  qtyInput.value = String(item.expected);
   $("confirmPanel").classList.add("active");
-  setStatus("読込完了：数量を確認して登録してください", item.unexpected ? "warn" : "ok");
+  qtyInput.focus();
+  qtyInput.select();
+  setStatus("読込完了：数量を確認して Enter またはボタンで登録してください", item.unexpected ? "warn" : "ok");
   return true;
 }
 function saveQty(qty) {
   if (!currentItem || !Number.isFinite(qty) || qty < 0) return;
-  currentItem.scanned = qty;
-  const d = qty - currentItem.expected;
-  const cls = currentItem.unexpected ? "err" : d !== 0 ? "warn" : "ok";
-  setStatus(`登録完了: ${currentItem.name} = ${qty} 箱（次の撮影を開始します）`, cls);
+  const target = currentItem;
   currentItem = null;
   $("confirmPanel").classList.remove("active");
+  if (qty === 0) {
+    items = items.filter((x) => x !== target);
+    setStatus(`数量0のため履歴に残しませんでした: ${target.name}（次の撮影を開始します）`, "");
+  } else {
+    target.scanned = qty;
+    const d = qty - target.expected;
+    const cls = target.unexpected ? "err" : d !== 0 ? "warn" : "ok";
+    setStatus(`登録完了: ${target.name} = ${qty} 箱（次の撮影を開始します）`, cls);
+  }
   render();
   setTimeout(() => {
     if (!scanning && !currentItem) $("btnShoot").onclick();
   }, 800);
 }
+
 async function loop() {
   if (!scanning) return;
   const v = $("video");
@@ -254,6 +265,12 @@ $("btnShoot").onclick = async () => {
 $("btnCamStop").onclick = () => { stopCamera(); setStatus("読込を中断しました"); };
 $("btnConfirmOk").onclick = () => { if (currentItem) saveQty(currentItem.expected); };
 $("btnManualSave").onclick = () => saveQty(Number($("cfManualQty").value));
+$("cfManualQty").onkeydown = (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    saveQty(Number($("cfManualQty").value));
+  }
+};
 $("csvFile").onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
