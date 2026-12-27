@@ -118,6 +118,10 @@ tr.editable{cursor:pointer}
         <input type="checkbox" id="chkTapEdit" />
         <span>「検品済み／数量違い」の行タップで数量修正を許可</span>
       </label>
+        <label class="toggle-line">
+        <input type="checkbox" id="chkShowReset" />
+        <span>「0に戻す」ボタンを表示する</span>
+      </label>
       <div class="row">
         <button id="btnSettingsClose2" class="primary">閉じる</button>
       </div>
@@ -127,6 +131,11 @@ tr.editable{cursor:pointer}
 <script>
 const SETTINGS_PASSWORD = "1234";
 let allowTapEdit = localStorage.getItem("gs1_allow_tap_edit") === "1";
+let showResetBtn = localStorage.getItem("gs1_show_reset_btn") !== "0";
+
+function applyResetBtnVisibility() {
+  $("btnReset").style.display = showResetBtn ? "" : "none";
+}
 
 function getItemStatus(x) {
   if (x.unexpected) return "予定外";
@@ -516,6 +525,7 @@ $("btnSettings").onclick = () => {
   $("pwErr").textContent = "";
   $("settingsPw").value = "";
   $("chkTapEdit").checked = allowTapEdit;
+  $("chkShowReset").checked = showResetBtn;
   $("settingsModal").classList.add("active");
   $("settingsPw").focus();
 };
@@ -542,6 +552,13 @@ $("chkTapEdit").onchange = (e) => {
   localStorage.setItem("gs1_allow_tap_edit", allowTapEdit ? "1" : "0");
   render();
 };
+$("chkShowReset").onchange = (e) => {
+  showResetBtn = e.target.checked;
+  localStorage.setItem("gs1_show_reset_btn", showResetBtn ? "1" : "0");
+  applyResetBtnVisibility();
+};
+
+applyResetBtnVisibility();
 $("btnSettingsClose1").onclick = closeSettings;
 $("btnSettingsClose2").onclick = closeSettings;
 </script>
