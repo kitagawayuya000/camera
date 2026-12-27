@@ -213,45 +213,43 @@
     render();
   }
 
+
+  let scanTicks = 0;
+
   async function loop() {
     if (!scanning) return;
     const v = $("video");
     if (v.readyState >= 2 && v.videoWidth > 0) {
-      const x = Math.floor(v.videoWidth * 0.08);
-      const y = Math.floor(v.videoHeight * 0.25);
-      const w = Math.floor(v.videoWidth * 0.84);
-      const h = Math.floor(v.videoHeight * 0.5);
+      const scale = Math.min(1, 1280 / v.videoWidth);
+      const w = Math.floor(v.videoWidth * scale);
+      const h = Math.floor(v.videoHeight * scale);
       canvas.width = w;
       canvas.height = h;
-      ctx.drawImage(v, x, y, w, h, 0, 0, w, h);
+      ctx.drawImage(v, 0, 0, w, h);
       try {
         const mod = await ensureCameraReader();
         const res = await mod.readBarcodes(ctx.getImageData(0, 0, w, h), {
-          formats: [
-            "DataBar",
-            "DataBarLtd",
-            "DataBarExp",
-            "DataBarStk",
-            "DataBarStkOmni",
-            "DataBarExpStk",
-            "Code128",
-            "EAN13",
-            "DataMatrix"
-          ],
+          formats: ["DataBar", "DataBarLtd", "DataBarExp", "DataBarStk", "DataBarStkOmni", "DataBarExpStk", "Code128", "EAN13", "DataMatrix"],
           tryHarder: true,
           tryInvert: true,
-          maxNumberOfSymbols: 2
+          maxNumberOfSymbols: 3
         });
-        for (const r of res) {
-          if (r.text) onScan(r.text, true);
+        scanTicks += 1;
+        if (res.length > 0) {
+          for (const r of res) {
+            if (r.text) onScan(r.text, true);
+          }
+        } else if (scanTicks % 5 === 0) {
+          setStatus("解析中 (" + scanTicks + "回 / " + w + "x" + h + ")：バーコード未検出");
         }
       } catch (e) {
         setStatus("読取エンジンエラー: " + e.message, "err");
         return;
       }
     }
-    setTimeout(loop, 140);
+    setTimeout(loop, 180);
   }
+  
 
   $("btnCamStart").onclick = async () => {
     try {
