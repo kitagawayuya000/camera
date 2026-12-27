@@ -379,6 +379,11 @@ async function loop() {
           maxNumberOfSymbols: 3
         });
         scanTicks += 1;
+        if (scanTicks > 1000) {
+          stopCamera();
+          setStatus("解析回数が1000回を超えたためカメラを中断しました", "warn");
+          return;
+        }
         for (const r of res) if (r.text && openConfirm(r.text)) return;
         if (scanTicks % 5 === 0) setStatus(`解析中 (${scanTicks}回 / ${sw}x${sh})：枠内のバーコードを探索中`);
       } catch (e) {
