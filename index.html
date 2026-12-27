@@ -18,7 +18,7 @@ button.danger{background:#c5221f;color:#fff;border-color:#c5221f}
 .cam-wrap{position:relative;margin-top:8px;border-radius:8px;overflow:hidden;background:#111;display:none}
 .cam-wrap.active{display:block}
 video{width:100%;max-height:240px;object-fit:cover;display:block}
-.guide{position:absolute;inset:30% 10%;border:2px solid #fff;border-radius:8px;pointer-events:none}
+.guide{position:absolute;inset:8% 4%;border:2px solid #fff;border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}
 .panel{display:none;margin-top:10px;padding:12px;border-radius:8px;background:#eef4ff;border:1px solid #b6d0fb}
 .panel.active{display:block}
 .status{padding:10px;border-radius:8px;font-weight:700;font-size:14px;margin-top:8px;background:#eef1f5}
@@ -336,20 +336,43 @@ async function loop() {
   if (!scanning) return;
   const v = $("video");
   if (v.readyState >= 2 && v.videoWidth > 0) {
-    const w = v.videoWidth, h = v.videoHeight;
-    canvas.width = w; canvas.height = h;
-    ctx.drawImage(v, 0, 0, w, h);
-    try {
-      const mod = await ensureReader();
-      const res = await mod.readBarcodes(ctx.getImageData(0, 0, w, h), {
-        formats: ["DataBar", "DataBarLtd", "DataBarExp", "DataBarStk", "DataBarStkOmni", "DataBarExpStk", "Code128", "EAN13", "DataMatrix"],
-        tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 3
-      });
-      scanTicks += 1;
-      for (const r of res) if (r.text && openConfirm(r.text)) return;
-      if (scanTicks % 5 === 0) setStatus(`解析中 (${scanTicks}回 / ${w}x${h})：バーコードを探索中`);
-    } catch (e) {
-      stopCamera(); setStatus("読取エンジンエラー: " + e.message, "err"); return;
+    const rect = v.getBoundingClientRect();
+    const vw = v.videoWidth;
+    const vh = v.videoHeight;
+    const scale = Math.max(rect.width / vw, rect.height / vh);
+    const visW = rect.width / scale;
+    const visH = rect.height / scale;
+    const visX = (vw - visW) / 2;
+    const visY = (vh - visH) / 2;
+
+    // .guide (inset: 8% 4%) に対応する元映像の範囲だけを切り抜く
+    const sx = Math.max(0, Math.floor(visX + visW * 0.04));
+    const sy = Math.max(0, Math.floor(visY + visH * 0.08));
+    const sw = Math.min(vw - sx, Math.floor(visW * 0.92));
+    const sh = Math.min(vh - sy, Math.floor(visH * 0.84));
+
+    if (sw > 0 && sh > 0) {
+      canvas.width = sw;
+      canvas.height = sh;
+      ctx.drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
+      try {
+        const mod = await ensureReader();
+        const res = await mod.readBarcodes(ctx.getImageData(0, 0, sw, sh), {
+          formats: ["DataBar", "DataBarLtd", "DataBarExp", "DataBarStk", "DataBarStkOmni", "DataBarExpStk", "Code128", "EAN13", "DataMatrix"],
+          tryHarder: true,
+          tryRotate: true,
+          tryInvert: true,
+          tryDownscale: true,
+          maxNumberOfSymbols: 3
+        });
+        scanTicks += 1;
+        for (const r of res) if (r.text && openConfirm(r.text)) return;
+        if (scanTicks % 5 === 0) setStatus(`解析中 (${scanTicks}回 / ${sw}x${sh})：枠内のバーコードを探索中`);
+      } catch (e) {
+        stopCamera();
+        setStatus("読取エンジンエラー: " + e.message, "err");
+        return;
+      }
     }
   }
   setTimeout(loop, 180);
