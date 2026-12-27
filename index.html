@@ -268,7 +268,7 @@ function loadCsv(text) {
   let skipped = 0;
   for (const line of body) {
     const c = parseLine(line);
-    const gtin = normGtin(c[0]);
+    const gtin = extractGtin(c[0]);
     const expected = Number(String(c[2] || "").replace(/,/g, ""));
     if (!gtin || !Number.isFinite(expected)) {
       skipped += 1;
