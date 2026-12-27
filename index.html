@@ -81,14 +81,11 @@ tr.editable{cursor:pointer}
     <div id="cfName" style="font-weight:700;font-size:15px;"></div>
     <div id="cfGtin" class="sub"></div>
     <div id="cfExpected" style="margin:6px 0;font-size:14px;"></div>
-    <div class="row">
-      <button id="btnConfirmOk" class="okbtn">確認（予定数で登録）</button>
-    </div>
-    <div class="sub" style="margin-top:10px;">現物と数量が合わない場合は手入力で登録:</div>
+    <div class="sub" style="margin-top:10px;">数量を入力して登録:</div>
     <div class="row" style="flex-wrap:nowrap;align-items:center;gap:6px;">
-      <input type="text" id="cfManualQty" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" style="width:38px;flex:0 0 38px;padding:8px 4px;text-align:center;" />
-      <button id="btnManualSave" class="primary" style="padding:9px 8px;font-size:12px;white-space:nowrap;">新規/上書き登録</button>
-      <button id="btnAddSave" class="okbtn" style="display:none;padding:9px 8px;font-size:12px;white-space:nowrap;">加算登録</button>
+      <input type="text" id="cfManualQty" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" style="width:76px;flex:0 0 76px;padding:8px 4px;font-size:21px;text-align:center;" />
+      <button id="btnManualSave" class="primary" style="padding:9px 8px;font-size:16px;white-space:nowrap;">新規/上書き登録</button>
+      <button id="btnAddSave" class="okbtn" style="display:none;padding:9px 8px;font-size:16px;white-space:nowrap;">加算登録</button>
     </div>
   </div>
   <div id="status" class="status">待機中</div>
@@ -428,7 +425,6 @@ $("btnShoot").onclick = async () => {
   }
 };
 $("btnCamStop").onclick = () => { stopCamera(); setStatus("読込を中断しました"); };
-$("btnConfirmOk").onclick = () => { if (currentItem) saveQty(currentItem.expected); };
 $("btnManualSave").onclick = () => saveQty(Number($("cfManualQty").value));
 $("btnAddSave").onclick = () => {
   if (!currentItem) return;
