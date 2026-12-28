@@ -451,9 +451,15 @@ function loadCsv(text) {
     setStatus("CSVが空です", "err");
     return;
   }
-  const body = /gtin|コード|薬品|予定/i.test(lines[0]) ? lines.slice(1) : lines;
+
+  const firstCols = parseLine(lines[0]);
+  const isResultCsv = firstCols.some((h) => /検品箱数|状態/.test(h));
+  const hasHeader = isResultCsv || /gtin|コード|薬品|予定/i.test(lines[0]);
+  const body = hasHeader ? lines.slice(1) : lines;
+
   const next = [];
   let skipped = 0;
+
   for (const line of body) {
     const c = parseLine(line);
     const gtin = extractGtin(c[0]);
@@ -463,30 +469,65 @@ function loadCsv(text) {
       skipped += 1;
       continue;
     }
-    const hit = next.find((x) => x.gtin === gtin);
-    if (hit) {
-      hit.expected += expected;
-      if (!hit.name && name) hit.name = name;
-      hit.unexpected = hit.expected === 0;
+
+    if (isResultCsv) {
+      const scanned = Number(String(c[3] || "0").replace(/,/g, ""));
+      const stateText = (c[5] || "").trim();
+      if (!Number.isFinite(scanned) || scanned < 0) {
+        skipped += 1;
+        continue;
+      }
+      const isUnexpected = stateText === "予定外" || expected === 0;
+      const hit = next.find((x) => x.gtin === gtin);
+      if (hit) {
+        hit.expected += expected;
+        hit.scanned += scanned;
+        if (!hit.name && name) hit.name = name;
+        hit.unexpected = hit.expected === 0;
+      } else {
+        next.push({
+          gtin,
+          name: isUnexpected ? (name || "【予定外品】") : name,
+          expected,
+          scanned,
+          unexpected: isUnexpected
+        });
+      }
     } else {
-      next.push({
-        gtin,
-        name: expected === 0 ? (name || "【予定外品】") : name,
-        expected,
-        scanned: 0,
-        unexpected: expected === 0
-      });
+      const hit = next.find((x) => x.gtin === gtin);
+      if (hit) {
+        hit.expected += expected;
+        if (!hit.name && name) hit.name = name;
+        hit.unexpected = hit.expected === 0;
+      } else {
+        next.push({
+          gtin,
+          name: expected === 0 ? (name || "【予定外品】") : name,
+          expected,
+          scanned: 0,
+          unexpected: expected === 0
+        });
+      }
     }
   }
+
   if (!next.length) {
     setStatus(`有効な行が0件でした（スキップ ${skipped} 行）。列順を確認してください`, "err");
     return;
   }
+
   items = next;
   currentItem = null;
   $("confirmPanel").classList.remove("active");
-  const plannedCount = items.filter((x) => x.expected >= 1).length;
-  setStatus(`予定 ${plannedCount} 品目を読込（スキップ ${skipped} 行）`, "ok");
+
+  if (isResultCsv) {
+    const doneCnt = items.filter((x) => !x.unexpected && x.scanned > 0).length;
+    const unexpCnt = items.filter((x) => x.unexpected && x.scanned > 0).length;
+    setStatus(`結果CSVを復元（登録済 ${doneCnt} 件 / 予定外 ${unexpCnt} 件 / スキップ ${skipped} 行）`, "ok");
+  } else {
+    const plannedCount = items.filter((x) => x.expected >= 1).length;
+    setStatus(`予定 ${plannedCount} 品目を読込（スキップ ${skipped} 行）`, "ok");
+  }
   render();
 }
 
