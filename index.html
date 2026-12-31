@@ -444,6 +444,25 @@ $("cfManualQty").onkeydown = (e) => {
 };
 
 let lastCsvText = "";
+let csvBaseName = "kenpin";
+
+function extractBaseName(fileName) {
+  const withoutExt = String(fileName || "").replace(/\.csv$/i, "");
+  const withoutOut = withoutExt.replace(/\.OUT_\d{12}$/i, "");
+  return withoutOut || "kenpin";
+}
+
+function makeTimestamp12() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    String(d.getFullYear()) +
+    pad(d.getMonth() + 1) +
+    pad(d.getDate()) +
+    pad(d.getHours()) +
+    pad(d.getMinutes())
+  );
+}
 
 function loadCsv(text) {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
@@ -477,7 +496,7 @@ function loadCsv(text) {
         skipped += 1;
         continue;
       }
-      const isUnexpected = stateText === "予定外" || expected === 0;
+      const isUnexpected = stateText === "予定外" || stateText === "マスタ" || expected === 0;
       const hit = next.find((x) => x.gtin === gtin);
       if (hit) {
         hit.expected += expected;
@@ -535,6 +554,7 @@ $("csvFile").onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
   $("csvFileName").textContent = "選択ファイル: " + f.name;
+  csvBaseName = extractBaseName(f.name);
   const buf = await f.arrayBuffer();
   let t = new TextDecoder("utf-8").decode(buf);
   if (t.includes("\uFFFD")) t = new TextDecoder("shift_jis").decode(buf);
@@ -553,17 +573,16 @@ $("btnExport").onclick = () => {
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [
     ["GTIN", "薬品名称", "予定箱数", "検品箱数", "差分", "状態"],
-    ...items
-      .filter((x) => !(x.unexpected && x.scanned === 0))
-      .map((x) => {
-        const d = x.scanned - x.expected;
-        return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
-      })
+    ...items.map((x) => {
+      const d = x.scanned - x.expected;
+      const st = (x.unexpected && x.scanned === 0) ? "マスタ" : getItemStatus(x);
+      return [x.gtin, x.name, x.expected, x.scanned, d, st];
+    })
   ];
   const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `kenpin_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `${csvBaseName}.OUT_${makeTimestamp12()}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 };
