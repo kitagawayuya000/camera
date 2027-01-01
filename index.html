@@ -236,7 +236,13 @@ function parseGs1Meta(raw) {
       if (mLot) lot = mLot[1].trim();
     }
   }
-  return { expiry, lot };
+  return { expiry: normExpiry(expiry), lot };
+}
+function normExpiry(raw) {
+  const d = String(raw || "").replace(/\D/g, "");
+  if (d.length === 8) return d.slice(2); // 例: 20281000 -> 281000
+  if (d.length === 6) return d;          // 例: 260315 -> 260315
+  return String(raw || "").trim();
 }
 function makeRowKey(gtin, lot, expiry) {
   return `${gtin}__${lot || ""}__${expiry || ""}`;
@@ -414,6 +420,10 @@ function saveQty(qty) {
     const isZeroMaster = expectedSum === 0 && target.name !== "【予定外品】";
     if (target.keepOnZero || isZeroMaster) {
       target.scanned = 0;
+    } else if (target.expected > 0) {
+      target.scanned = 0;
+      target.lot = "";
+      target.expiry = "";
     } else {
       items = items.filter((x) => x !== target);
     }
@@ -573,7 +583,7 @@ function loadCsv(text) {
       itemCode = (c[0] || "").trim();
       gtin = extractGtin(c[1]);
       lot = (c[2] || "").trim();
-      expiry = (c[3] || "").trim();
+      expiry = (normExpiry(c[3]) || "").trim();
       name = (c[4] || "").trim();
       expected = Number(String(c[5] || "").replace(/,/g, ""));
       scanned = Number(String(c[6] || "0").replace(/,/g, ""));
@@ -587,7 +597,7 @@ function loadCsv(text) {
       const meta = parseGs1Meta(c[1]);
       gtin = extractGtin(c[1]);
       lot = (c[2] || "").trim() || meta.lot;
-      expiry = (c[3] || "").trim() || meta.expiry;
+      expiry = (normExpiry(c[3]) || "").trim() || meta.expiry;
       name = (c[4] || "").trim();
       expected = Number(String(c[5] || "").replace(/,/g, ""));
     } else {
