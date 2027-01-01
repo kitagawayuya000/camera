@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）</title>
+<title>GS1 検品（1件撮影・数量確認）ver.35</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -165,12 +165,7 @@ function openItemEditor(x) {
   $("cfGtin").textContent = "GTIN: " + x.gtin;
   $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
-  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
-  const remain = Math.max(0, expectedSum - scannedSum);
-  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
-    ? remain
-    : item.expected;
-  qtyInput.value = String(initialQty);
+  qtyInput.value = String(x.scanned);
   $("btnAddSave").style.display = "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -402,7 +397,12 @@ function openConfirm(raw) {
       ? `入荷予定数: ${item.expected} 箱\n（現在の登録数: ${item.scanned} 箱）`
       : `入荷予定数: ${item.expected} 箱`);
   const qtyInput = $("cfManualQty");
-  qtyInput.value = String(item.expected);
+  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
+  const remain = Math.max(0, expectedSum - scannedSum);
+  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
+    ? remain
+    : item.expected;
+  qtyInput.value = String(initialQty);
   $("btnAddSave").style.display = item.scanned > 0 ? "" : "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -435,7 +435,7 @@ function saveQty(qty) {
     setStatus(`登録完了: ${target.name} = ${qty} 箱（次の撮影を開始します）`, cls);
   }
   render();
-  setTimeout(() => {dd
+  setTimeout(() => {
     if (!scanning && !currentItem) $("btnShoot").onclick();
   }, 800);
 }
