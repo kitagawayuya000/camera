@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品 Ver.35</title>
+<title>GS1 検品（1件撮影・数量確認）Ver.25</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 GS1 検品 Ver.35 </h1>
+  <h1>GS1 検品（1件撮影・数量確認）Ver.25</h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -138,23 +138,10 @@ function applyResetBtnVisibility() {
   $("btnReset").style.display = showResetBtn ? "" : "none";
 }
 
-function getGroupTotals(gtin) {
-  let expectedSum = 0;
-  let scannedSum = 0;
-  for (const row of items) {
-    if (row.gtin === gtin) {
-      expectedSum += row.expected;
-      scannedSum += row.scanned;
-    }
-  }
-  return { expectedSum, scannedSum };
-}
-
 function getItemStatus(x) {
-  const { expectedSum, scannedSum } = getGroupTotals(x.gtin);
-  if (expectedSum === 0) return "予定外";
-  if (scannedSum === 0) return "未検品";
-  if (scannedSum === expectedSum) return "検品済み";
+  if (x.unexpected) return "予定外";
+  if (x.scanned === 0) return "未検品";
+  if (x.scanned === x.expected) return "検品済み";
   return "数量違い";
 }
 
@@ -209,39 +196,6 @@ function extractGtin(raw) {
   const m = s.match(/\(01\)\s*(\d{14})/) || s.match(/01(\d{14})/);
   return m ? m[1] : normGtin(s);
 }
-function parseGs1Meta(raw) {
-  const s = String(raw || "").trim().replace(/^\][A-Za-z]\d/, "");
-  const clean = s.replace(/[\x00-\x1F\x7F]/g, "\x1D");
-  let expiry = "";
-  let lot = "";
-
-  const mExpParen = clean.match(/\(17\)\s*(\d{6})/);
-  const mLotParen = clean.match(/\(10\)\s*([^\(\x1D]+)/);
-  if (mExpParen) expiry = mExpParen[1];
-  if (mLotParen) lot = mLotParen[1].trim();
-
-  if (!expiry || !lot) {
-    const body = clean.replace(/^\(01\)\d{14}|^01\d{14}/, "");
-    if (!expiry) {
-      const mExp = body.match(/(?:^|\x1D)17(\d{6})/);
-      if (mExp) expiry = mExp[1];
-    }
-    if (!lot) {
-      const mLot = body.match(/(?:^|\x1D)(?:17\d{6})?10([^\x1D]+)/);
-      if (mLot) lot = mLot[1].trim();
-    }
-  }
-  return { expiry: normExpiry(expiry), lot };
-}
-function normExpiry(raw) {
-  const d = String(raw || "").replace(/\D/g, "");
-  if (d.length === 8) return d.slice(2); // 例: 20281000 -> 281000
-  if (d.length === 6) return d;          // 例: 260315 -> 260315
-  return String(raw || "").trim();
-}
-function makeRowKey(gtin, lot, expiry) {
-  return `${gtin}__${lot || ""}__${expiry || ""}`;
-}
 function setStatus(msg, cls = "") {
   $("status").textContent = msg;
   $("status").className = "status" + (cls ? " " + cls : "");
@@ -292,13 +246,11 @@ function render() {
   for (const x of items) {
     expSum += x.expected;
     scanSum += x.scanned;
-    const status = getItemStatus(x);
-    const { expectedSum } = getGroupTotals(x.gtin);
-    const isHiddenZero = expectedSum === 0 && x.scanned === 0;
-    const isUnexp = status === "予定外" && x.scanned > 0;
-    const isPending = status === "未検品";
-    const isDone = status === "検品済み";
-    const isMismatch = status === "数量違い";
+    const isUnexp = x.unexpected && x.scanned > 0;
+    const isHiddenZero = x.unexpected && x.scanned === 0;
+    const isPending = !x.unexpected && x.scanned === 0;
+    const isDone = !x.unexpected && x.scanned > 0 && x.scanned === x.expected;
+    const isMismatch = !x.unexpected && x.scanned > 0 && x.scanned !== x.expected;
 
     if (isHiddenZero) continue;
     if (isUnexp) unexpectedCnt += 1;
@@ -324,12 +276,7 @@ function render() {
     n.textContent = x.name;
     const g = document.createElement("div");
     g.className = "sub";
-    const metaText = [
-      x.gtin,
-      x.lot ? `LOT:${x.lot}` : "",
-      x.expiry ? `期限:${x.expiry}` : ""
-    ].filter(Boolean).join(" / ");
-    g.textContent = metaText;
+    g.textContent = x.gtin;
     td1.append(n, g);
 
     tr.append(td1, ...[x.expected, x.scanned, d > 0 ? `+${d}` : String(d)].map((v) => {
@@ -356,36 +303,12 @@ function render() {
 function openConfirm(raw) {
   const gtin = extractGtin(raw);
   if (!gtin) { setStatus(`認識不可: ${raw}`, "err"); beep(260, 200); return false; }
-  const meta = parseGs1Meta(raw);
   stopCamera(); beep(980, 90);
-
-  let item = items.find(
-    (x) => makeRowKey(x.gtin, x.lot, x.expiry) === makeRowKey(gtin, meta.lot, meta.expiry)
-  );
+  let item = items.find((x) => x.gtin === gtin);
   if (!item) {
-    const emptySlot = items.find((x) => x.gtin === gtin && !x.lot && !x.expiry);
-    if (emptySlot) {
-      emptySlot.lot = meta.lot;
-      emptySlot.expiry = meta.expiry;
-      item = emptySlot;
-    } else {
-      const base = items.find((x) => x.gtin === gtin);
-      const { expectedSum } = getGroupTotals(gtin);
-      item = {
-        itemCode: base ? base.itemCode : "",
-        gtin,
-        lot: meta.lot,
-        expiry: meta.expiry,
-        name: base ? base.name : "【予定外品】",
-        expected: 0,
-        scanned: 0,
-        unexpected: expectedSum === 0
-      };
-      items.unshift(item);
-      render();
-    }
+    item = { gtin, name: "【予定外品】", expected: 0, scanned: 0, unexpected: true };
+    items.unshift(item); render();
   }
-
   currentItem = item;
   $("cfName").textContent = item.name;
   $("cfGtin").textContent = "GTIN: " + item.gtin;
@@ -397,12 +320,7 @@ function openConfirm(raw) {
       ? `入荷予定数: ${item.expected} 箱\n（現在の登録数: ${item.scanned} 箱）`
       : `入荷予定数: ${item.expected} 箱`);
   const qtyInput = $("cfManualQty");
-  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
-  const remain = Math.max(0, expectedSum - scannedSum);
-  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
-    ? remain
-    : item.expected;
-  qtyInput.value = String(initialQty);
+  qtyInput.value = String(item.expected);
   $("btnAddSave").style.display = item.scanned > 0 ? "" : "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -416,16 +334,10 @@ function saveQty(qty) {
   currentItem = null;
   $("confirmPanel").classList.remove("active");
   if (qty === 0) {
-    const { expectedSum } = getGroupTotals(target.gtin);
-    const isZeroMaster = expectedSum === 0 && target.name !== "【予定外品】";
-    if (target.keepOnZero || isZeroMaster) {
-      target.scanned = 0;
-    } else if (target.expected > 0) {
-      target.scanned = 0;
-      target.lot = "";
-      target.expiry = "";
-    } else {
+    if (target.name === "【予定外品】") {
       items = items.filter((x) => x !== target);
+    } else {
+      target.scanned = 0;
     }
     setStatus(`数量0のため履歴に残しませんでした: ${target.name}（次の撮影を開始します）`, "");
   } else {
@@ -532,25 +444,6 @@ $("cfManualQty").onkeydown = (e) => {
 };
 
 let lastCsvText = "";
-let csvBaseName = "kenpin";
-
-function extractBaseName(fileName) {
-  const withoutExt = String(fileName || "").replace(/\.csv$/i, "");
-  const withoutOut = withoutExt.replace(/\.OUT_\d{12}$/i, "");
-  return withoutOut || "kenpin";
-}
-
-function makeTimestamp12() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return (
-    String(d.getFullYear()) +
-    pad(d.getMonth() + 1) +
-    pad(d.getDate()) +
-    pad(d.getHours()) +
-    pad(d.getMinutes())
-  );
-}
 
 function loadCsv(text) {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
@@ -561,8 +454,7 @@ function loadCsv(text) {
 
   const firstCols = parseLine(lines[0]);
   const isResultCsv = firstCols.some((h) => /検品箱数|状態/.test(h));
-  const isExtendedPlan = !isResultCsv && firstCols.some((h) => /品コード/.test(h));
-  const hasHeader = isResultCsv || isExtendedPlan || /gtin|コード|薬品|予定/i.test(lines[0]);
+  const hasHeader = isResultCsv || /gtin|コード|薬品|予定/i.test(lines[0]);
   const body = hasHeader ? lines.slice(1) : lines;
 
   const next = [];
@@ -570,88 +462,52 @@ function loadCsv(text) {
 
   for (const line of body) {
     const c = parseLine(line);
-    let itemCode = "";
-    let gtin = "";
-    let lot = "";
-    let expiry = "";
-    let name = "";
-    let expected = NaN;
-    let scanned = 0;
-    let stateText = "";
-
-    if (isResultCsv && c.length >= 9) {
-      itemCode = (c[0] || "").trim();
-      gtin = extractGtin(c[1]);
-      lot = (c[2] || "").trim();
-      expiry = (normExpiry(c[3]) || "").trim();
-      name = (c[4] || "").trim();
-      expected = Number(String(c[5] || "").replace(/,/g, ""));
-      scanned = Number(String(c[6] || "0").replace(/,/g, ""));
-      stateText = (c[8] || "").trim();
-      if (!Number.isFinite(scanned) || scanned < 0) {
-        skipped += 1;
-        continue;
-      }
-    } else if (isExtendedPlan && c.length >= 6) {
-      itemCode = (c[0] || "").trim();
-      const meta = parseGs1Meta(c[1]);
-      gtin = extractGtin(c[1]);
-      lot = (c[2] || "").trim() || meta.lot;
-      expiry = (normExpiry(c[3]) || "").trim() || meta.expiry;
-      name = (c[4] || "").trim();
-      expected = Number(String(c[5] || "").replace(/,/g, ""));
-    } else {
-      const meta = parseGs1Meta(c[0]);
-      gtin = extractGtin(c[0]);
-      lot = meta.lot;
-      expiry = meta.expiry;
-      name = (c[1] || "").trim();
-      expected = Number(String(c[2] || "").replace(/,/g, ""));
-      if (isResultCsv) {
-        scanned = Number(String(c[3] || "0").replace(/,/g, ""));
-        stateText = (c[5] || "").trim();
-        if (!Number.isFinite(scanned) || scanned < 0) {
-          skipped += 1;
-          continue;
-        }
-      }
-    }
-
+    const gtin = extractGtin(c[0]);
+    const name = (c[1] || "").trim();
+    const expected = Number(String(c[2] || "").replace(/,/g, ""));
     if (!gtin || !Number.isFinite(expected) || expected < 0) {
       skipped += 1;
       continue;
     }
 
-    const isUnexpected = isResultCsv
-      ? (stateText === "予定外" || stateText === "マスタ" || expected === 0)
-      : (expected === 0);
-      
-     const hasCsvLotOrExp = Boolean(lot || expiry);
-
-     const hit = next.find(
-      (x) => makeRowKey(x.gtin, x.lot, x.expiry) === makeRowKey(gtin, lot, expiry)
-    );
-    if (hit) {
-      hit.expected += expected;
-      if (isResultCsv) hit.scanned += scanned;
-      if (!hit.itemCode && itemCode) hit.itemCode = itemCode;
-      if (!hit.lot && lot) hit.lot = lot;
-      if (!hit.expiry && expiry) hit.expiry = expiry;
-      if (!hit.name && name) hit.name = name;
-      hit.unexpected = hit.expected === 0;
-      hit.keepOnZero = Boolean(hit.keepOnZero || (hasCsvLotOrExp && expected > 0));
+    if (isResultCsv) {
+      const scanned = Number(String(c[3] || "0").replace(/,/g, ""));
+      const stateText = (c[5] || "").trim();
+      if (!Number.isFinite(scanned) || scanned < 0) {
+        skipped += 1;
+        continue;
+      }
+      const isUnexpected = stateText === "予定外" || expected === 0;
+      const hit = next.find((x) => x.gtin === gtin);
+      if (hit) {
+        hit.expected += expected;
+        hit.scanned += scanned;
+        if (!hit.name && name) hit.name = name;
+        hit.unexpected = hit.expected === 0;
+      } else {
+        next.push({
+          gtin,
+          name: isUnexpected ? (name || "【予定外品】") : name,
+          expected,
+          scanned,
+          unexpected: isUnexpected
+        });
+      }
     } else {
-      next.push({
-        itemCode,
-        gtin,
-        lot,
-        expiry,
-        name: isUnexpected ? (name || "【予定外品】") : name,
-        expected,
-        scanned: isResultCsv ? scanned : 0,
-        unexpected: isUnexpected
-        keepOnZero: hasCsvLotOrExp && expected > 0
-      });
+      const hit = next.find((x) => x.gtin === gtin);
+      if (hit) {
+        hit.expected += expected;
+        if (!hit.name && name) hit.name = name;
+        hit.unexpected = hit.expected === 0;
+      } else {
+        next.push({
+          gtin,
+          name: expected === 0 ? (name || "【予定外品】") : name,
+          expected,
+          scanned: 0,
+          unexpected: expected === 0
+        });
+      }
     }
   }
 
@@ -679,7 +535,6 @@ $("csvFile").onchange = async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
   $("csvFileName").textContent = "選択ファイル: " + f.name;
-  csvBaseName = extractBaseName(f.name);
   const buf = await f.arrayBuffer();
   let t = new TextDecoder("utf-8").decode(buf);
   if (t.includes("\uFFFD")) t = new TextDecoder("shift_jis").decode(buf);
@@ -695,33 +550,20 @@ $("btnReset").onclick = () => {
   render();
 };
 $("btnExport").onclick = () => {
-  const esc = (v) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return s === "" ? "" : `"${s.replace(/"/g, '""')}"`;
-  };
+  const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [
-    ["品コード", "GTINコード", "ロット", "期限", "薬品名", "予定箱数", "検品箱数", "差分", "状態"],
-    ...items.map((x) => {
-      const d = x.scanned - x.expected;
-      const { expectedSum } = getGroupTotals(x.gtin);
-      const st = (expectedSum === 0 && x.scanned === 0) ? "マスタ" : getItemStatus(x);
-      return [
-        x.itemCode || "",
-        x.gtin || "",
-        x.lot || "",
-        x.expiry || "",
-        x.name || "",
-        x.expected,
-        x.scanned,
-        d,
-        st
-      ];
-    })
+    ["GTIN", "薬品名称", "予定箱数", "検品箱数", "差分", "状態"],
+    ...items
+      .filter((x) => !(x.unexpected && x.scanned === 0))
+      .map((x) => {
+        const d = x.scanned - x.expected;
+        return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
+      })
   ];
   const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `${csvBaseName}.OUT_${makeTimestamp12()}.csv`;
+  a.download = `kenpin_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 };
