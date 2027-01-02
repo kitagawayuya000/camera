@@ -649,7 +649,7 @@ function loadCsv(text) {
         name: isUnexpected ? (name || "【予定外品】") : name,
         expected,
         scanned: isResultCsv ? scanned : 0,
-        unexpected: isUnexpected
+        unexpected: isUnexpected,
         keepOnZero: hasCsvLotOrExp && expected > 0
       });
     }
