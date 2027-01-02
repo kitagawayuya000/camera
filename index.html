@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）Ver.30</title>
+<title>GS1 検品（1件撮影・数量確認）Ver.33</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 検品（1件撮影・数量確認）Ver.30</h1>
+  <h1>GS1 検品（1件撮影・数量確認）Ver.33</h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -165,7 +165,12 @@ function openItemEditor(x) {
   $("cfGtin").textContent = "GTIN: " + x.gtin;
   $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
-  qtyInput.value = String(x.scanned);
+  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
+  const remain = Math.max(0, expectedSum - scannedSum);
+  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
+    ? remain
+    : item.expected;
+  qtyInput.value = String(initialQty);
   $("btnAddSave").style.display = "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -405,10 +410,12 @@ function saveQty(qty) {
   currentItem = null;
   $("confirmPanel").classList.remove("active");
   if (qty === 0) {
-    if (target.name === "【予定外品】") {
-      items = items.filter((x) => x !== target);
-    } else {
+    const { expectedSum } = getGroupTotals(target.gtin);
+    const isZeroMaster = expectedSum === 0 && target.name !== "【予定外品】";
+    if (target.keepOnZero || isZeroMaster) {
       target.scanned = 0;
+    } else {
+      items = items.filter((x) => x !== target);
     }
     setStatus(`数量0のため履歴に残しませんでした: ${target.name}（次の撮影を開始します）`, "");
   } else {
@@ -608,6 +615,8 @@ function loadCsv(text) {
     const isUnexpected = isResultCsv
       ? (stateText === "予定外" || stateText === "マスタ" || expected === 0)
       : (expected === 0);
+      
+     const hasCsvLotOrExp = Boolean(lot || expiry);
 
      const hit = next.find(
       (x) => makeRowKey(x.gtin, x.lot, x.expiry) === makeRowKey(gtin, lot, expiry)
@@ -620,6 +629,7 @@ function loadCsv(text) {
       if (!hit.expiry && expiry) hit.expiry = expiry;
       if (!hit.name && name) hit.name = name;
       hit.unexpected = hit.expected === 0;
+      hit.keepOnZero = Boolean(hit.keepOnZero || (hasCsvLotOrExp && expected > 0));
     } else {
       next.push({
         itemCode,
@@ -630,6 +640,7 @@ function loadCsv(text) {
         expected,
         scanned: isResultCsv ? scanned : 0,
         unexpected: isUnexpected
+        keepOnZero: hasCsvLotOrExp && expected > 0
       });
     }
   }
