@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）Ver.33</title>
+<title>GS1 検品（1件撮影・数量確認）</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 検品（1件撮影・数量確認）Ver.33</h1>
+  <h1>GS1 検品（1件撮影・数量確認）</h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -414,6 +414,10 @@ function saveQty(qty) {
     const isZeroMaster = expectedSum === 0 && target.name !== "【予定外品】";
     if (target.keepOnZero || isZeroMaster) {
       target.scanned = 0;
+    } else if (target.expected > 0) {
+      target.scanned = 0;
+      target.lot = "";
+      target.expiry = "";
     } else {
       items = items.filter((x) => x !== target);
     }
@@ -425,7 +429,7 @@ function saveQty(qty) {
     setStatus(`登録完了: ${target.name} = ${qty} 箱（次の撮影を開始します）`, cls);
   }
   render();
-  setTimeout(() => {
+  setTimeout(() => {dd
     if (!scanning && !currentItem) $("btnShoot").onclick();
   }, 800);
 }
