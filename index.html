@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）Ver.25</title>
+<title>GS1 検品（1件撮影・数量確認）Ver.26</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 検品（1件撮影・数量確認）Ver.25</h1>
+  <h1>GS1 検品（1件撮影・数量確認）Ver.26</h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -477,7 +477,7 @@ function loadCsv(text) {
         skipped += 1;
         continue;
       }
-      const isUnexpected = stateText === "予定外" || expected === 0;
+      const isUnexpected = stateText === "予定外" || stateText === "マスタ" || expected === 0;
       const hit = next.find((x) => x.gtin === gtin);
       if (hit) {
         hit.expected += expected;
@@ -553,12 +553,11 @@ $("btnExport").onclick = () => {
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
   const rows = [
     ["GTIN", "薬品名称", "予定箱数", "検品箱数", "差分", "状態"],
-    ...items
-      .filter((x) => !(x.unexpected && x.scanned === 0))
-      .map((x) => {
-        const d = x.scanned - x.expected;
-        return [x.gtin, x.name, x.expected, x.scanned, d, getItemStatus(x)];
-      })
+    ...items.map((x) => {
+      const d = x.scanned - x.expected;
+      const st = (x.unexpected && x.scanned === 0) ? "マスタ" : getItemStatus(x);
+      return [x.gtin, x.name, x.expected, x.scanned, d, st];
+    })
   ];
   const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
