@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）</title>
+<title>GS1 検品（1件撮影・数量確認）Ver.36 </title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 検品（1件撮影・数量確認）</h1>
+  <h1>GS1 検品（1件撮影・数量確認）Ver.36 </h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -165,12 +165,7 @@ function openItemEditor(x) {
   $("cfGtin").textContent = "GTIN: " + x.gtin;
   $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
-  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
-  const remain = Math.max(0, expectedSum - scannedSum);
-  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
-    ? remain
-    : item.expected;
-  qtyInput.value = String(initialQty);
+  qtyInput.value = String(x.scanned);
   $("btnAddSave").style.display = "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -236,7 +231,13 @@ function parseGs1Meta(raw) {
       if (mLot) lot = mLot[1].trim();
     }
   }
-  return { expiry, lot };
+  return { expiry: normExpiry(expiry), lot };
+}
+function normExpiry(raw) {
+  const d = String(raw || "").replace(/\D/g, "");
+  if (d.length === 8) return d.slice(2); // 例: 20281000 -> 281000
+  if (d.length === 6) return d;          // 例: 260315 -> 260315
+  return String(raw || "").trim();
 }
 function makeRowKey(gtin, lot, expiry) {
   return `${gtin}__${lot || ""}__${expiry || ""}`;
@@ -396,7 +397,12 @@ function openConfirm(raw) {
       ? `入荷予定数: ${item.expected} 箱\n（現在の登録数: ${item.scanned} 箱）`
       : `入荷予定数: ${item.expected} 箱`);
   const qtyInput = $("cfManualQty");
-  qtyInput.value = String(item.expected);
+  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
+  const remain = Math.max(0, expectedSum - scannedSum);
+  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
+    ? remain
+    : item.expected;
+  qtyInput.value = String(initialQty);
   $("btnAddSave").style.display = item.scanned > 0 ? "" : "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
@@ -429,7 +435,7 @@ function saveQty(qty) {
     setStatus(`登録完了: ${target.name} = ${qty} 箱（次の撮影を開始します）`, cls);
   }
   render();
-  setTimeout(() => {dd
+  setTimeout(() => {
     if (!scanning && !currentItem) $("btnShoot").onclick();
   }, 800);
 }
@@ -577,7 +583,7 @@ function loadCsv(text) {
       itemCode = (c[0] || "").trim();
       gtin = extractGtin(c[1]);
       lot = (c[2] || "").trim();
-      expiry = (c[3] || "").trim();
+      expiry = (normExpiry(c[3]) || "").trim();
       name = (c[4] || "").trim();
       expected = Number(String(c[5] || "").replace(/,/g, ""));
       scanned = Number(String(c[6] || "0").replace(/,/g, ""));
@@ -591,7 +597,7 @@ function loadCsv(text) {
       const meta = parseGs1Meta(c[1]);
       gtin = extractGtin(c[1]);
       lot = (c[2] || "").trim() || meta.lot;
-      expiry = (c[3] || "").trim() || meta.expiry;
+      expiry = (normExpiry(c[3]) || "").trim() || meta.expiry;
       name = (c[4] || "").trim();
       expected = Number(String(c[5] || "").replace(/,/g, ""));
     } else {
@@ -643,7 +649,7 @@ function loadCsv(text) {
         name: isUnexpected ? (name || "【予定外品】") : name,
         expected,
         scanned: isResultCsv ? scanned : 0,
-        unexpected: isUnexpected,
+        unexpected: isUnexpected
         keepOnZero: hasCsvLotOrExp && expected > 0
       });
     }
@@ -775,6 +781,18 @@ $("chkShowReset").onchange = (e) => {
 applyResetBtnVisibility();
 $("btnSettingsClose1").onclick = closeSettings;
 $("btnSettingsClose2").onclick = closeSettings;
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", async () => {
+    try {
+      await navigator.serviceWorker.register("./sw.js");
+      if (navigator.onLine) {
+        await ensureReader();
+      }
+    } catch (_) {
+      // オフライン初回起動時などは無視
+    }
+  });
+}
 </script>
 </body>
 </html>
