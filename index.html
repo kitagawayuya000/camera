@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>GS1 検品（1件撮影・数量確認）Ver.31</title>
+<title>GS1 検品（1件撮影・数量確認）Ver.32</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:12px;font-family:sans-serif;background:#f6f7f9;color:#1b2230}
@@ -51,7 +51,7 @@ tr.editable{cursor:pointer}
 </head>
 <body>
 <div class="header-row">
-  <h1>GS1 検品（1件撮影・数量確認）Ver.31</h1>
+  <h1>GS1 検品（1件撮影・数量確認）Ver.32</h1>
   <button id="btnSettings">設定</button>
 </div>
 
@@ -165,7 +165,12 @@ function openItemEditor(x) {
   $("cfGtin").textContent = "GTIN: " + x.gtin;
   $("cfExpected").textContent = `入荷予定数: ${x.expected} 箱\n（現在の登録数: ${x.scanned} 箱）`;
   const qtyInput = $("cfManualQty");
-  qtyInput.value = String(x.scanned);
+  const { expectedSum, scannedSum } = getGroupTotals(item.gtin);
+  const remain = Math.max(0, expectedSum - scannedSum);
+  const initialQty = (item.expected === 0 && expectedSum > 0 && item.scanned === 0)
+    ? remain
+    : item.expected;
+  qtyInput.value = String(initialQty);
   $("btnAddSave").style.display = "none";
   $("confirmPanel").classList.add("active");
   qtyInput.focus();
